@@ -1,3 +1,35 @@
+# Invoice V2 test evidence
+
+Run on 26 December 2026 against implementation commit `3be68ea38be829c5fcdb8bc6e2d7bf12f0d03a75`. The baseline was `7fb146ac456cd605c546b252ec7173f466384860`. The baseline accepted an invoice with non-finite normalized totals. The focused regression failed at baseline and passed with the V2 validator.
+
+| Verification | Passed | Failed | Blocked | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| Offline suites | 7 | 0 | 0 | 0 |
+| Live suite | 1 | 0 | 0 | 0 |
+| Live HTTP scenarios | 17 | 0 | 0 | 0 |
+
+```powershell
+node run-all-tests.js --offline
+node tests/e2e/real-n8n-live.js --diagnostic-file "$env:TEMP/invoice-v2-live-new.json"
+```
+
+The live harness verified the active published graph, used a dedicated Docker-internal network with no host ports, and wrote a sanitized diagnostic record before cleanup. Its run identifier was `invoice-v2-d1e8284dd8ff75f4`.
+
+| Live cases | Observed result |
+| --- | --- |
+| 1–4 | Missing and invalid auth returned 401. Normal delivery used one invoice. Identical replay returned the original record. Changed content returned 409. |
+| 5–8 | Arithmetic issues and missing bank values were held for manual review. A bank mismatch was rejected as fraud. PO overrun went to review. |
+| 9–11 | Both mock queues had recorded deliveries. SQLite was the active storage engine. Audit data survived ERP restart. |
+| 12–14 | Concurrent identical submissions used one row and concurrent changed content produced one acceptance and one conflict. Public response fields excluded banking and tax details. Invalid monetary inputs and media type were rejected. Cumulative PO overbilling went to review. |
+| 15–17 | ERP unavailability returned 503 and a safe retry created one record. An alert stayed pending across an injected failure and delivered once after recovery. PO line quantity was enforced inside amount tolerance. |
+
+[Buyer-facing evidence image](invoice-v2-evidence.png)
+
+## Historical V1 record
+
+The following output belongs to the baseline period. It documents the earlier in-memory ERP behavior and its 11 live cases.
+
+
 # Automated Test Evidence & Verification Ledger
 
 **Execution Timestamp:** 2026-11-22T15:05:11+02:00  

@@ -1,3 +1,5 @@
+V2 verification is recorded in [test evidence](TEST_EVIDENCE.md). The historical assessment below describes the baseline.
+
 # Security Hardening & Zero-Secrets Audit Report
 
 **Assessment Date:** November 22, 2026  
@@ -58,5 +60,5 @@ The documented table below records example cases from the local negative-securit
 - This assessment is based on a local demonstration, its reported test outputs and lightweight static pattern matching; it is **not** a full security audit or penetration test.
 - The notification endpoint accepts request bodies without the same explicit 256 KB cap implemented for invoice ingestion. Do not expose the Mock ERP to untrusted networks.
 - A shared ERP API key protects read/write/reset endpoints in this demo; production deployments require granular authorization, audit retention, rate limiting and role separation.
-- In-memory state is lost on process/container restart; historical audit records are not durable.
+- The V1 runtime was in-memory. V2 uses a local SQLite volume. See the current architecture and test evidence for the verified scope.
 - No real invoices, payment execution, or external ERP integrations are supported.

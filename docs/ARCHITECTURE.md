@@ -1,91 +1,25 @@
-# Architecture Specification: Intelligent Accounts Payable (AP) Invoice Audit Pipeline
+# Architecture
 
-## 1. Executive Summary & Problem Context
-In enterprise and mid-market organizations, manual Accounts Payable (AP) processing is fraught with financial leakage:
-1. **Invoice Fraud & Business Email Compromise (BEC):** Attackers compromise vendor email accounts or submit spoofed invoices with modified bank account numbers, diverting payments to attacker-controlled accounts.
-2. **Duplicate Invoicing:** Vendors submitting invoices via multiple channels (e.g. portal, email, and mail) resulting in accidental double payments.
-3. **Line-Item Math & Tax Inaccuracies:** Calculation errors across complex multi-line deliverables and varying tax jurisdictions.
-4. **Unmatched Purchasing Overruns:** Invoices billed without active Purchase Orders (POs) or exceeding contracted amounts.
+## Request path
 
-This reference architecture implements an **automated, fail-closed audit pipeline** that validates incoming invoices, enforces cryptographic deduplication, verifies two-way PO matching against ERP records, evaluates fraud heuristics, and routes invoices safely into an accounting ledger.
+The n8n workflow accepts an authenticated JSON webhook and forwards the body to `http://mock-erp:3002/api/audit` with a separate ERP key. It maps a newly recorded invoice to HTTP 200 for webhook callers, forwards explicit 400/409 responses, and returns 503 when the ERP connection fails. The standalone `InvoiceAuditPipeline` client calls the same audit endpoint.
 
----
+The Mock ERP uses the existing validation, anomaly and PO modules. Direct ledger submissions also enter this evaluation path. Caller-supplied outcomes cannot choose the decision or accounting identity. The authenticated output lists exclude bank account, routing number, tax identity and free-form notes. The n8n workflow disables persistence of successful and failed execution payloads.
 
-## 2. System Topology & Pipeline Lifecycle
+## Financial rules
 
-```mermaid
-flowchart TD
-    A["Inbound Invoice Intake<br/>(Webhook / API Payload)"] --> B["Stage 1: Ingress Authentication<br/>Fail-Closed x-webhook-token Check"]
-    B -->|401 Unauthorized| B_Fail["Drop Request & Log Security Incident"]
-    B -->|Authenticated| C["Stage 2: Schema & Math Validation<br/>Line-item arithmetic, subtotal + tax = total"]
-    
-    C -->|Math Mismatch| C_Fail["Reject: ValidationError (HTTP 400)"]
-    C -->|Valid| D["Stage 3: ERP Vendor Master Lookup<br/>GET /api/vendors/:id (Loopback)"]
-    
-    D --> E["Stage 4: Two-Way PO Matcher<br/>GET /api/purchase-orders/:poNumber"]
-    E --> F["Stage 5: Anomaly & Fraud Scoring Engine<br/>• SHA-256 Duplicate Fingerprint<br/>• Bank Details vs Master Match<br/>• Threshold Governance ($2.5k / $10k / $50k)"]
-    
-    F --> G{"Triage Decision Engine"}
-    
-    G -->|Clean Match & Low Value| H["AUTO_APPROVED<br/>Record in ERP Ledger"]
-    G -->|Tolerance Variance / High Value| I["MANUAL_AUDIT_REQUIRED<br/>Route to AP Queue + Mock Alert (/api/notifications)"]
-    G -->|Bank Mismatch / Duplicate Hash| J["REJECTED_FRAUD_ALERT<br/>Block Payment + Sec Fraud Alert (/api/notifications)"]
-    
-    H --> K["Idempotent ERP Ledger Response<br/>HTTP 200 / 201"]
-    I --> K
-    J --> K
-```
+- Accept finite, non-negative JSON numbers. Monetary fields have at most two decimal places and a maximum of 10,000,000 in the invoice currency. Quantities are positive with up to three decimal places and a maximum of 1,000,000 units. An invoice contains 1–100 lines.
+- Multiply integer milli-units by integer unit-price cents using exact arithmetic. Round each line half-up to cents, sum rounded lines, and reconcile both subtotal and subtotal plus tax exactly. Malformed values return HTTP 400. A finite arithmetic mismatch is recorded for review or fraud rejection.
+- Match the PO vendor, currency, status, amounts, SKU unit prices and remaining quantities. Existing auto-approved invoices consume both amount and quantity. Missing or unrecognized PO lines go to review. The amount tolerance is 1% capped at 25 currency units, and tolerance cases are held for review.
 
----
+## Persistence and failure handling
 
-## 3. Pipeline Stages & Verification Responsibilities
+SQLite stores invoice records, audit events and mock notifications on a named local Docker volume. A write transaction reads existing identity and PO usage, evaluates the invoice, and commits the invoice, audit event and notification row together. Identical replay returns the original decision. A changed normalized identity payload produces an HTTP 409 and a rejection audit event. Review and fraud rows are retained for audit and do not reserve PO funds.
 
-### Stage 1: Ingress Authentication & Rate Limiting
-- **Mechanism:** HTTP header validation (`x-webhook-token` or `x-erp-api-key`).
-- **Enforcement:** Fail-closed zero-trust authentication. Ingress webhook nodes strictly check that configured secrets and incoming headers are non-empty strings (`trim().length > 0`) before equality comparison, preventing `"" === ""` false-positive bypasses. Missing, empty, or whitespace-only tokens terminate processing immediately with `HTTP 401 Unauthorized` (directly connected to webhook response node with zero downstream side-effects).
-- **DoS Defense:** Bounded streaming parser enforces a hard $256\text{ KB}$ request ceiling, destroying sockets that exceed bounds (`HTTP 413`).
+Mock delivery atomically marks a pending notification delivered and saves the delivery event in SQLite. During simulated delivery failure, the invoice remains accepted and the pending notification is retried on replay or ERP startup. This is a local notification queue with no external message sender. If the ERP cannot accept a request, n8n returns 503 and the sender retries the same invoice ID. There is no upstream intake queue while the ERP is unavailable.
 
-### Stage 2: Schema & Mathematical Verification (`lib/invoice-validator.js`)
-- Enforces mandatory fields: `invoice_number`, `vendor_id`, `invoice_date`, `due_date`, `currency`, `line_items`, `subtotal`, `tax_amount`, `total_amount`, `bank_details`.
-- Calculates line-item arithmetic: $\sum (\text{qty} \times \text{unit\_price})$. Reconciles subtotal to line items within $\$0.01$.
-- Reconciles subtotal + tax to declared total within $\$0.01$.
-- **Hard Arithmetic Invariant:** Invoices with failed arithmetic reconciliation (`math_valid === false`) can NEVER qualify for `AUTO_APPROVED` under any circumstances. They strictly route to `MANUAL_AUDIT_REQUIRED` or `REJECTED_FRAUD_ALERT`.
-- Rejects inverted dates (`due_date < invoice_date`) and non-numeric/negative quantities.
+## Isolation and limits
 
-### Stage 3 & 4: Two-Way PO Matching (`lib/po-matcher.js`)
-- Queries ERP for active Purchase Order via Docker service discovery (`http://mock-erp:3002`).
-- Validates PO status (`APPROVED` or `OPEN`).
-- Verifies vendor ID and currency agreement.
-- Calculates variance:
-  - $\le 0.00$: `MATCHED_UNDER_BUDGET`.
-  - $0.01\text{ to } 1.0\%$ (max $\$25$): `MATCHED_WITHIN_TOLERANCE` (flags review).
-  - $> 1.0\%$: `BUDGET_OVERRUN` (fails match, routes to audit queue).
+The interactive Compose setup binds host ports to loopback. The live verification harness removes host publications and uses a dedicated Docker-internal network with an in-network probe. A new random Compose project owns the isolated test resources. Results are retained outside its teardown.
 
-### Stage 5: Anomaly & Fraud Detection Engine (`lib/anomaly-detector.js`)
-- **Cryptographic Fingerprint:** $\text{SHA-256}(\text{vendor\_id} + \text{"::"} + \text{invoice\_number})$. Prevents duplicate ingestion across disparate channels.
-- **Vendor Bank Account Divergence & Verification Invariant:** Compares invoice payment routing against ERP master record. Divergence indicates Business Email Compromise (BEC) and adds 80 fraud points (`REJECTED_FRAUD_ALERT`). Missing, empty, or unverified vendor bank details add 40 risk points and strictly cannot qualify for `AUTO_APPROVED`, routing directly to `MANUAL_AUDIT_REQUIRED`.
-- **Threshold Escalation Tiers:**
-  - Tier 1 ($< \$2,500$): Standard / Auto-approval eligible (provided math and bank details are verified).
-  - Tier 2 ($\$2,500\text{--}\$10,000$): Manager review threshold.
-  - Tier 3 ($\$10,000\text{--}\$50,000$): Director review threshold.
-  - Tier 4 ($\ge \$50,000$): Executive / CFO review threshold.
-
-### Stage 6: Mock ERP Ledger Ingestion & Notification Store (`mock-erp/`)
-- Express-compatible zero-dependency HTTP server (`node:http`) listening on `0.0.0.0:3002` inside the Docker network (mapped strictly to `127.0.0.1:3002` on host).
-- Stores vendor master records, active POs, and an immutable audit log.
-- **Idempotency & Conflicting Identity Protection:**
-  - True identical resubmissions return cached `HTTP 200` without creating duplicate payments or duplicate alerts (zero alert storm).
-  - Resubmission of an existing identity key (`vendor_id::invoice_number`) with modified data (tampered amount or banking) is safely caught as `CONFLICTING_IDENTITY_REJECTED` (`HTTP 409 Conflict`), preserving the original ledger record without corruption.
-- Incorporates local in-memory Mock Notification Store (`POST /api/notifications` and `GET /api/notifications`) providing local inspection of fraud alerts (`#sec-fraud-alerts`) and AP review alerts (`#ap-audit-queue`) without external webhook dependencies.
-- **Storage Scope & Transparency (`GET /api/system/storage-info`):**
-  - Storage is transparently classified as `IN_MEMORY_TRANSIENT`.
-  - `persistent_across_restarts: false`.
-  - Audit trail scope is `EPHEMERAL_PER_CONTAINER_SESSION`. Durability claims across restarts are not made without dedicated persistent disk storage engines.
-
----
-
-## 4. Technology Stack & Zero-Dependency Footprint
-- **Runtime:** Node.js 24 LTS (Pure built-in standard library: `node:http`, `node:crypto`, `node:fs`, `node:assert`, `node:path`, `node:child_process`).
-- **External Dependencies:** **Zero external npm packages**. Eliminates supply-chain attack vectors.
-- **Network Interface:** Loopback isolation (`127.0.0.1`) on host; container bridge service discovery (`mock-erp:3002`) in Docker Compose.
-- **Workflow Automation:** n8n 17-node orchestration graph (`workflow/invoice-audit-workflow.json`).
+SQLite durability here covers the local lab and process restart. The demo has no high availability, real ERP or payment integration, or production operation controls. Use a fresh synthetic dataset and keep the lab off a public network.
