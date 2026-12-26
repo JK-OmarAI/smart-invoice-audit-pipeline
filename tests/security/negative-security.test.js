@@ -12,7 +12,7 @@ process.env.ERP_API_KEY = TEST_KEY;
 const { start } = require('../../mock-erp/server');
 const { validateInvoice, ValidationError } = require('../../lib/invoice-validator');
 
-const TEST_PORT = 3090;
+let TEST_PORT;
 const TEST_HOST = '127.0.0.1';
 
 function rawRequest(options, body = null) {
@@ -44,7 +44,8 @@ function rawRequest(options, body = null) {
   let server;
 
   try {
-    server = await start(TEST_PORT, TEST_HOST);
+    server = await start(0, TEST_HOST);
+    TEST_PORT = server.address().port;
 
     // Test 1: Ingress Authentication - Missing API Key returns HTTP 401
     {
@@ -181,8 +182,8 @@ function rawRequest(options, body = null) {
       };
       const validated = validateInvoice(sqlInjectionInvoice);
       assert.strictEqual(validated.valid, true);
-      assert.strictEqual(typeof validated.normalized.notes, 'string');
-      console.log('✓ Test 8 Passed: SQL injection payload safely stored as inert string');
+      assert(!('notes' in validated.normalized));
+      console.log('✓ Test 8 Passed: Unneeded free-form notes are excluded');
     }
 
     // Test 9: Zero-Trust Auth Invariant - Blank / whitespace header rejected with HTTP 401
@@ -217,6 +218,12 @@ function rawRequest(options, body = null) {
       console.log('✓ Test 10 Passed: Subtotal calculation mismatch strictly rejected by validator');
     }
 
+    for (const route of ['/api/audit', '/api/notifications']) {
+      const res = await rawRequest({ method: 'POST', path: route,
+        headers: { 'x-erp-api-key': TEST_KEY, 'Content-Type': 'application/json' } }, 'null');
+      assert.strictEqual(res.status, 400);
+    }
+    console.log('PASS: both accounting and notifications reject a null body');
     console.log('All Adversarial & Negative Security Tests Passed Successfully.\n');
   } catch (err) {
     console.error('Negative Security Test Failure:', err);

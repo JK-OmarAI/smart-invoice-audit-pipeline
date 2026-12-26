@@ -9,11 +9,13 @@
   "line_items": [
     {
       "description": "Enterprise Cloud Compute Virtual Instances (Nov 2026)",
+      "sku": "CLOUD-COMPUTE",
       "quantity": 10,
       "unit_price": 120.00
     },
     {
       "description": "High-Throughput NVMe Block Storage (5 TB)",
+      "sku": "CLOUD-STORAGE",
       "quantity": 5,
       "unit_price": 100.00
     }

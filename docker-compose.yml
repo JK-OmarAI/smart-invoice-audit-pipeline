@@ -1,16 +1,18 @@
 services:
   mock-erp:
     image: node:22-alpine
-    container_name: invoice-mock-erp
     restart: unless-stopped
-    working_dir: /app
+    working_dir: /lab/mock-erp
     volumes:
-      - ./mock-erp:/app
+      - ./mock-erp:/lab/mock-erp:ro
+      - ./lib:/lab/lib:ro
+      - erp-invoice-storage:/data
     environment:
       - HOST=0.0.0.0
       - ERP_PORT=3002
       - ERP_API_KEY=${ERP_API_KEY:?ERP_API_KEY environment variable must be set and non-empty}
       - NODE_ENV=production
+      - ERP_DB_PATH=/data/invoices.sqlite
     ports:
       - "127.0.0.1:3002:3002"
     command: node server.js
@@ -29,7 +31,6 @@ services:
 
   n8n:
     image: n8nio/n8n:2.46.6
-    container_name: invoice-audit-n8n
     restart: unless-stopped
     ports:
       - "127.0.0.1:5679:5678"
@@ -40,9 +41,11 @@ services:
       - WEBHOOK_URL=http://127.0.0.1:5679/
       - GENERIC_TIMEZONE=UTC
       - N8N_RUNNERS_ENABLED=true
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_VERSION_NOTIFICATIONS_ENABLED=false
+      - N8N_TEMPLATES_ENABLED=false
+      - N8N_PAYLOAD_SIZE_MAX=1
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
-      - NODE_FUNCTION_ALLOW_BUILTIN=crypto
-      - ERP_BASE_URL=http://mock-erp:3002
       - ERP_API_KEY=${ERP_API_KEY:?ERP_API_KEY environment variable must be set and non-empty}
       - INVOICE_WEBHOOK_SECRET=${INVOICE_WEBHOOK_SECRET:?INVOICE_WEBHOOK_SECRET environment variable must be set and non-empty}
     volumes:
@@ -60,6 +63,7 @@ services:
           memory: 768M
 
 volumes:
+  erp-invoice-storage:
   n8n-invoice-storage:
 
 networks:

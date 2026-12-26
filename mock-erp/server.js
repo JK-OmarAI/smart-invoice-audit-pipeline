@@ -1,238 +1,152 @@
-/**
- * Mock ERP Accounting & Purchase Order HTTP Service
- * Provides secure, loopback-only REST endpoints for Vendor Master and Invoices Ledger.
- */
-
+/** Loopback-first HTTP boundary for the synthetic invoice lab. */
 const http = require('node:http');
+const { timingSafeEqual, createHash } = require('node:crypto');
 const { db } = require('./database');
+const { ValidationError } = require('../lib/invoice-validator');
 
-const MAX_PAYLOAD_BYTES = 256 * 1024; // 256 KB hard DoS cap
+const MAX_PAYLOAD_BYTES = 256 * 1024;
 const DEFAULT_PORT = 3002;
 const DEFAULT_HOST = process.env.HOST || '127.0.0.1';
 
-function getRequiredApiKey() {
-  return (process.env.ERP_API_KEY || '').trim();
+const getRequiredApiKey = () => (process.env.ERP_API_KEY || '').trim();
+
+function authorized(input) {
+  const expected = Buffer.from(getRequiredApiKey());
+  const received = Buffer.from(typeof input === 'string' ? input.trim() : '');
+  return expected.length > 0 && expected.length === received.length && timingSafeEqual(expected, received);
 }
 
-/**
- * Creates the HTTP server instance.
- */
-function createServer() {
-  return http.createServer((req, res) => {
-    const url = new URL(req.url, `http://${req.headers.host || '127.0.0.1'}`);
-    const method = req.method.toUpperCase();
+class RequestError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
 
-    // Helper for JSON responses
-    const sendJson = (statusCode, payload) => {
-      res.writeHead(statusCode, {
-        'Content-Type': 'application/json',
-        'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': 'no-store'
-      });
+function readJson(req) {
+  return new Promise((resolve, reject) => {
+    if ((req.headers['content-type'] || '').split(';')[0].trim().toLowerCase() !== 'application/json') {
+      req.resume();
+      return reject(new RequestError(415, 'UnsupportedMediaType', 'Content-Type must be application/json.'));
+    }
+    let bytes = 0;
+    const chunks = [];
+    req.on('data', chunk => {
+      bytes += chunk.length;
+      if (bytes <= MAX_PAYLOAD_BYTES) chunks.push(chunk);
+      else reject(new RequestError(413, 'PayloadTooLarge', 'JSON exceeds the 256 KiB limit.'));
+    });
+    req.on('error', reject);
+    req.on('end', () => {
+      if (bytes > MAX_PAYLOAD_BYTES) return;
+      try {
+        const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Expected object');
+        resolve(data);
+      } catch {
+        reject(new RequestError(400, 'BadRequest', 'Expected a valid JSON object.'));
+      }
+    });
+  });
+}
+
+function createServer(store = db) {
+  return http.createServer(async (req, res) => {
+    const send = (status, payload) => {
+      res.writeHead(status, { 'Content-Type': 'application/json',
+        'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(payload));
     };
-
-    // 1. Healthcheck (Public on loopback)
-    if (method === 'GET' && url.pathname === '/health') {
-      return sendJson(200, {
-        status: 'UP',
-        service: 'Mock ERP Accounting Service',
-        timestamp: new Date().toISOString(),
-        host: DEFAULT_HOST
-      });
-    }
-
-    // 2. Authentication Gate (Fail-Closed, Requires Non-Empty Configured Secret)
-    const expectedApiKey = getRequiredApiKey();
-    const apiKey = (req.headers['x-erp-api-key'] || '').trim();
-    if (!expectedApiKey || !apiKey || apiKey !== expectedApiKey) {
-      return sendJson(401, {
-        error: 'Unauthorized',
-        message: 'Missing, empty, or invalid x-erp-api-key authentication header.'
-      });
-    }
-
-    // 3. Routing
-    // GET /api/vendors/:id
-    const vendorMatch = url.pathname.match(/^\/api\/vendors\/([a-zA-Z0-9_-]+)$/);
-    if (method === 'GET' && vendorMatch) {
-      const vendorId = vendorMatch[1];
-      const vendor = db.getVendor(vendorId);
-      if (!vendor) {
-        return sendJson(404, { error: 'NotFound', message: `Vendor ${vendorId} not found.` });
-      }
-      return sendJson(200, vendor);
-    }
-
-    // GET /api/purchase-orders/:poNumber
-    const poMatch = url.pathname.match(/^\/api\/purchase-orders\/([a-zA-Z0-9_-]+)$/);
-    if (method === 'GET' && poMatch) {
-      const poNumber = poMatch[1];
-      const po = db.getPurchaseOrder(poNumber);
-      if (!po) {
-        return sendJson(404, { error: 'NotFound', message: `Purchase Order ${poNumber} not found.` });
-      }
-      return sendJson(200, po);
-    }
-
-    // GET /api/invoices
-    if (method === 'GET' && url.pathname === '/api/invoices') {
-      const records = Array.from(db.invoices.values());
-      return sendJson(200, {
-        count: records.length,
-        invoices: records
-      });
-    }
-
-    // GET /api/invoices/audit-log
-    if (method === 'GET' && url.pathname === '/api/invoices/audit-log') {
-      return sendJson(200, {
-        count: db.getAuditLogs().length,
-        audit_logs: db.getAuditLogs()
-      });
-    }
-
-    // GET /api/notifications
-    if (method === 'GET' && url.pathname === '/api/notifications') {
-      return sendJson(200, {
-        count: db.getNotifications().length,
-        notifications: db.getNotifications()
-      });
-    }
-
-    // POST /api/notifications (Mock Notification Ingestion)
-    // GET /api/system/storage-info (Storage Architecture & Persistence Classification)
-    if (method === 'GET' && url.pathname === '/api/system/storage-info') {
-      return sendJson(200, db.getStorageInfo());
-    }
-
-    if (method === 'POST' && url.pathname === '/api/notifications') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        let notificationData = {};
-        try {
-          notificationData = body ? JSON.parse(body) : {};
-        } catch (_) {}
-        const recorded = db.addNotification(notificationData);
-        const status = recorded.duplicate ? 200 : 201;
-        return sendJson(status, {
-          status: recorded.duplicate ? 'NOTIFICATION_ALREADY_DELIVERED' : 'NOTIFICATION_DELIVERED',
-          notification: recorded
-        });
-      });
-      return;
-    }
-
-    // POST /api/reset (Test Isolation)
-    if (method === 'POST' && url.pathname === '/api/reset') {
-      db.reset();
-      return sendJson(200, { status: 'RESET_COMPLETE', message: 'Mock ERP database reset to baseline seed state.' });
-    }
-
-    // POST /api/invoices (Ingest & Record Invoice)
-    if (method === 'POST' && url.pathname === '/api/invoices') {
-      // Content-Type validation
-      const contentType = req.headers['content-type'] || '';
-      if (!contentType.includes('application/json')) {
-        return sendJson(415, {
-          error: 'UnsupportedMediaType',
-          message: 'Content-Type must be application/json.'
-        });
+    try {
+      if (!req.url.startsWith('/')) throw new RequestError(400, 'BadRequest', 'Expected a local route.');
+      const route = new URL('http://127.0.0.1' + req.url).pathname;
+      if (req.method === 'GET' && route === '/health') return send(200, { status: 'UP' });
+      if (!authorized(req.headers['x-erp-api-key'])) {
+        req.resume();
+        return send(401, { error: 'Unauthorized' });
       }
 
-      let body = '';
-      let bytesReceived = 0;
-
-      req.on('data', chunk => {
-        bytesReceived += chunk.length;
-        if (bytesReceived > MAX_PAYLOAD_BYTES) {
-          req.pause();
-          if (!res.headersSent) {
-            sendJson(413, {
-              error: 'PayloadTooLarge',
-              message: `Request body exceeds maximum allowed size of ${MAX_PAYLOAD_BYTES} bytes.`
-            });
-          }
-          return;
+      if (req.method === 'GET') {
+        const vendor = route.match(/^\/api\/vendors\/([a-zA-Z0-9_-]+)$/);
+        if (vendor) {
+          const record = store.getVendor(vendor[1].toUpperCase());
+          if (!record) return send(404, { error: 'NotFound' });
+          const { bank_account_number, routing_number, tax_id, ...summary } = record;
+          return send(200, summary);
         }
-        body += chunk;
-      });
-
-      req.on('end', () => {
-        if (bytesReceived > MAX_PAYLOAD_BYTES) {
-          return; // Already responded with 413
+        const po = route.match(/^\/api\/purchase-orders\/([a-zA-Z0-9_-]+)$/);
+        if (po) {
+          const record = store.getPurchaseOrder(po[1].toUpperCase());
+          return record ? send(200, record) : send(404, { error: 'NotFound' });
         }
-        let invoiceData;
-        try {
-          invoiceData = JSON.parse(body);
-        } catch (err) {
-          return sendJson(400, {
-            error: 'BadRequest',
-            message: 'Malformed JSON payload.'
-          });
+        if (route === '/api/system/storage-info') return send(200, store.getStorageInfo());
+        if (route === '/api/invoices') {
+          const invoices = store.getInvoices();
+          return send(200, { count: invoices.length, invoices });
         }
-
-        const { fingerprint } = invoiceData;
-        if (!fingerprint) {
-          return sendJson(400, {
-            error: 'BadRequest',
-            message: 'fingerprint is required for idempotent invoice recording.'
-          });
+        if (route === '/api/invoices/audit-log') {
+          const audit_logs = store.getAuditLogs();
+          return send(200, { count: audit_logs.length, audit_logs });
         }
-
-        // Idempotency & Conflict Check via evaluateOrRecordInvoice
-        const evalResult = db.evaluateOrRecordInvoice(invoiceData);
-        if (evalResult.is_conflict) {
-          return sendJson(409, {
-            status: evalResult.status,
-            error: evalResult.error,
-            message: evalResult.message,
-            decision: evalResult.decision,
-            record: evalResult.record
-          });
+        if (route === '/api/notifications') {
+          const notifications = store.getNotifications();
+          return send(200, { count: notifications.length, notifications });
         }
-        if (evalResult.is_duplicate) {
-          return sendJson(200, {
-            status: evalResult.status,
-            message: evalResult.message,
-            record: evalResult.record
-          });
+      }
+
+      if (req.method === 'POST' && ['/api/audit', '/api/invoices'].includes(route)) {
+        const input = await readJson(req);
+        if (route === '/api/invoices' && (typeof input.fingerprint !== 'string' || !input.fingerprint)) {
+          return send(400, { error: 'BadRequest', message: 'fingerprint is required on the legacy invoice route.' });
         }
+        const result = store.auditInvoice(input);
+        if (result.is_conflict) return send(409, { ...result, decision: 'REJECTED_FRAUD_ALERT' });
+        // Accounting acceptance is already committed. A delivery failure leaves retryable work.
+        try { store.dispatchNotifications(); } catch { /* Keep pending notifications for replay or restart. */ }
+        const { record } = result;
+        return send(result.is_duplicate ? 200 : 201, { ...result, decision: record.decision,
+          flags: record.flags, po_matching: record.po_match, invoice_number: record.invoice_number,
+          notification_status: store.notificationStatus(record.fingerprint) });
+      }
 
-        return sendJson(201, {
-          status: evalResult.status,
-          message: evalResult.message,
-          record: evalResult.record
-        });
-      });
+      if (req.method === 'POST' && route === '/api/notifications') {
+        const input = await readJson(req);
+        const { channel, type, message } = input;
+        if (![channel, type, message].every(value => typeof value === 'string' && value.trim() && value.length <= 250)) {
+          return send(400, { error: 'BadRequest' });
+        }
+        const key = 'direct:' + createHash('sha256').update(JSON.stringify([channel, type, message])).digest('hex');
+        const { inserted, record } = store.queueNotification(key, { channel, type, message });
+        store.dispatchNotifications();
+        const pending = store.notificationStatus(key) === 'PENDING';
+        return send(pending ? 202 : inserted ? 201 : 200,
+          { status: pending ? 'NOTIFICATION_PENDING' : inserted ? 'NOTIFICATION_DELIVERED' : 'NOTIFICATION_ALREADY_DELIVERED',
+            notification: inserted ? record : undefined });
+      }
 
-      return;
+      req.resume();
+      return send(404, { error: 'NotFound' });
+    } catch (error) {
+      if (error instanceof ValidationError) return send(400, { error: error.code, field: error.field });
+      if (error instanceof RequestError) return send(error.status, { error: error.code, message: error.message });
+      return send(503, { error: 'ERP_UNAVAILABLE' });
     }
-
-    // Route not found
-    return sendJson(404, {
-      error: 'NotFound',
-      message: `Endpoint ${method} ${url.pathname} not recognized.`
-    });
   });
 }
 
 function start(port = DEFAULT_PORT, host = DEFAULT_HOST) {
   const server = createServer();
   return new Promise((resolve, reject) => {
-    server.listen(port, host, () => {
-      console.log(`Mock ERP Accounting Service running on http://${host}:${port}`);
-      resolve(server);
-    });
-    server.on('error', reject);
+    server.once('error', reject);
+    server.listen(port, host, () => resolve(server));
   });
 }
 
-// Standalone execution
 if (require.main === module) {
-  const port = process.env.ERP_PORT ? parseInt(process.env.ERP_PORT, 10) : DEFAULT_PORT;
-  start(port, DEFAULT_HOST);
+  start(Number(process.env.ERP_PORT) || DEFAULT_PORT, DEFAULT_HOST)
+    .then(() => { try { db.dispatchNotifications(); } catch { /* Retry on next accepted call. */ } })
+    .catch(() => { process.exitCode = 1; db.close(); });
 }
 
 module.exports = { createServer, start, DEFAULT_PORT, DEFAULT_HOST, getRequiredApiKey };
