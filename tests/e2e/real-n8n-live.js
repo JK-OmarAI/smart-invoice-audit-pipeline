@@ -191,12 +191,50 @@ if(published.length!==1 || !same(shape(JSON.parse(published[0].nodes)),shape(exp
     // -------------------------------------------------------------------------
     // TEST 2: Valid Clean Invoice -> Processed & AUTO_APPROVED
     // -------------------------------------------------------------------------
-    currentCase = 2;
-    console.log('\nExecuting Test 2: Valid Clean Invoice (INV-2026-001)...');
     const cleanInvoice = JSON.parse(
       fs.readFileSync(path.join(__dirname, '../../sample-data/valid-clean-invoice.json'), 'utf8')
     );
+    const intake = (payload, contentType = 'application/json') => makeRequest(N8N_URL, {
+      method: 'POST', headers: { 'Content-Type': contentType, 'x-webhook-token': TEST_WEBHOOK_SECRET },
+    }, payload);
+    // Exercise these guards before any invoice reserves PO funds.
+    const line = { ...cleanInvoice.line_items[0], quantity: 1 };
+    const partial = { ...cleanInvoice, line_items: [line], subtotal: 120, tax_amount: 0, total_amount: 120 };
 
+    currentCase = 18;
+    const { routing_number, ...accountOnly } = partial.bank_details;
+    const missingRoute = await intake({
+      ...partial, invoice_number: 'INV-LAB-ROUTING-MISSING', bank_details: accountOnly,
+    });
+    assert.equal(missingRoute.statusCode, 200);
+    assert.equal(missingRoute.json.po_matching.matched, true);
+    assert.equal(missingRoute.json.decision, 'MANUAL_AUDIT_REQUIRED');
+    assert(missingRoute.json.flags.includes('UNVERIFIED_BANK_DETAILS'));
+    const wrongRoute = await intake({
+      ...partial, invoice_number: 'INV-LAB-ROUTING-MISMATCH',
+      bank_details: { ...accountOnly, routing_number: '099999999' },
+    });
+    assert.equal(wrongRoute.statusCode, 200);
+    assert.equal(wrongRoute.json.po_matching.matched, true);
+    assert.equal(wrongRoute.json.decision, 'REJECTED_FRAUD_ALERT');
+    assert(wrongRoute.json.flags.includes('VENDOR_BANK_ACCOUNT_MISMATCH'));
+    passed.push(18);
+    console.log('PASS 18 required routing omission goes to review and mismatch is rejected');
+
+    currentCase = 19;
+    const taxOnly = await intake({
+      ...partial, invoice_number: 'INV-LAB-TAX-ONLY', line_items: [{ ...line, unit_price: 0 }],
+      subtotal: 0, tax_amount: 120,
+    });
+    assert.equal(taxOnly.statusCode, 200);
+    assert.equal(taxOnly.json.po_matching.matched, true);
+    assert.equal(taxOnly.json.decision, 'MANUAL_AUDIT_REQUIRED');
+    assert(taxOnly.json.flags.includes('TAX_WITHOUT_SUBTOTAL'));
+    passed.push(19);
+    console.log('PASS 19 positive tax on zero subtotal goes to manual review');
+
+    currentCase = 2;
+    console.log('\nExecuting Test 2: Valid Clean Invoice (INV-2026-001)...');
     const resClean = await makeRequest(N8N_URL, {
       method: 'POST',
       headers: {
@@ -213,9 +251,8 @@ if(published.length!==1 || !same(shape(JSON.parse(published[0].nodes)),shape(exp
       headers: { 'x-erp-api-key': TEST_ERP_KEY }
     });
     assert.strictEqual(erpInvoicesRes.statusCode, 200);
-    assert.strictEqual(erpInvoicesRes.json.count, 1, 'Expected exactly 1 invoice recorded in ERP ledger');
-    assert.strictEqual(erpInvoicesRes.json.invoices[0].invoice_number, 'INV-2026-001');
-    assert.strictEqual(erpInvoicesRes.json.invoices[0].decision, 'AUTO_APPROVED');
+    assert.strictEqual(erpInvoicesRes.json.count, 4, 'Expected three held or rejected cases and one clean invoice');
+    assert.strictEqual(erpInvoicesRes.json.invoices.find(row => row.invoice_number === cleanInvoice.invoice_number).decision, 'AUTO_APPROVED');
     passed.push(2);
     console.log('✓ Test 2: Valid invoice processed through live n8n workflow and recorded in ERP as AUTO_APPROVED.');
 
@@ -242,7 +279,7 @@ if(published.length!==1 || !same(shape(JSON.parse(published[0].nodes)),shape(exp
     const erpInvoicesAfterReplay = await makeRequest(`${ERP_BASE_URL}/api/invoices`, {
       headers: { 'x-erp-api-key': TEST_ERP_KEY }
     });
-    assert.strictEqual(erpInvoicesAfterReplay.json.count, 1, 'Invoice count must NOT increase on idempotent replay');
+    assert.strictEqual(erpInvoicesAfterReplay.json.count, erpInvoicesRes.json.count, 'Invoice count must NOT increase on idempotent replay');
 
     // Verify notification count did NOT increase
     const notifsAfterReplay = (await makeRequest(`${ERP_BASE_URL}/api/notifications`, {
@@ -465,9 +502,6 @@ if(published.length!==1 || !same(shape(JSON.parse(published[0].nodes)),shape(exp
     console.log(`✓ Test 11: Persistence verified in ERP ledger audit trail (${auditRes.json.count} events logged).`);
 
 
-    const intake = (payload, contentType = 'application/json') => makeRequest(N8N_URL, {
-      method: 'POST', headers: { 'Content-Type': contentType, 'x-webhook-token': TEST_WEBHOOK_SECRET },
-    }, payload);
     const erp = route => makeRequest(ERP_BASE_URL + route, { headers: { 'x-erp-api-key': TEST_ERP_KEY } });
 
     currentCase = 12;
@@ -567,7 +601,7 @@ if(published.length!==1 || !same(shape(JSON.parse(published[0].nodes)),shape(exp
     status = ready ? 'FAIL' : 'BLOCKED';
   } finally {
     const diagnostics = { project, status, passed, failed: status === 'FAIL' ? [currentCase] : [],
-      blocked: Array.from({ length: 17 }, (_, i) => i + 1).filter(id => !passed.includes(id) &&
+      blocked: Array.from({ length: 19 }, (_, i) => i + 1).filter(id => !passed.includes(id) &&
         !(status === 'FAIL' && id === currentCase)),
       ...(failure ? { reason: failure } : {}) };
     try {
