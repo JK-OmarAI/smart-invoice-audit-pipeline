@@ -1,4 +1,8 @@
-# Invoice V2 final corrections — verified evidence
+# Invoice V2 — approval and independent review
+
+JK approved V2 on 26 December 2026 after independent review. Tested runtime: `1f2961d651fef367b72de3e53d318b912be3ecc6`. Codex reported 7/7 offline suites and 19/19 guarded live HTTP scenarios, both exit 0. Jay independently reran 7/7 offline suites and 6/6 focused synthetic audit checks, exit 0, on the fetched review subset; the static scan covered that subset. Docker/n8n and the local diagnostic artifact were not independently rerun or rehashed by Jay. The screenshot records the earlier 17-case run. This is a synthetic local portfolio lab, not production financial software or client delivery.
+
+## Final corrections — verified evidence
 
 Tested runtime commit `1f2961d651fef367b72de3e53d318b912be3ecc6` on 2026-12-26. The prior commit reproduced both of Jay's unexpected auto-approvals with matched POs. Only the two decision guards and their regression coverage changed.
 

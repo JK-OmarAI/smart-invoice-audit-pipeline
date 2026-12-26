@@ -2,6 +2,12 @@
 
 A portfolio lab for accounts-payable screening with synthetic invoices. n8n authenticates webhook requests and calls a local Mock ERP. The ERP checks invoice arithmetic, vendor payment details and purchase-order limits, then records the decision and any mock notification. Use the lab to review decision evidence and retry behavior. It is a reference demonstration with no payment processing or previous client delivery.
 
+## V2 — approved portfolio lab
+
+JK approved V2 on 26 December 2026 after independent review. Tested runtime: `1f2961d651fef367b72de3e53d318b912be3ecc6`. Codex reported 7/7 offline suites and 19/19 guarded live HTTP scenarios, both exit 0. Jay independently reran 7/7 offline suites and 6/6 focused synthetic audit checks, exit 0, on the fetched review subset; the static scan covered that subset. Docker/n8n and the local diagnostic artifact were not independently rerun or rehashed by Jay. The screenshot records the earlier 17-case run. This is a synthetic local portfolio lab, not production financial software or client delivery.
+
+[Latest test evidence](docs/TEST_EVIDENCE.md) · [Review and approval](https://github.com/JK-OmarAI/smart-invoice-audit-pipeline/pull/2).
+
 ## Run the demo
 
 Use Node.js 22.13+ and Docker Compose v2. From the repository root:
