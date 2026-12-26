@@ -1,3 +1,24 @@
+# Invoice V2 final corrections — verified evidence
+
+Tested runtime commit `1f2961d651fef367b72de3e53d318b912be3ecc6` on 2026-12-26. The prior commit reproduced both of Jay's unexpected auto-approvals with matched POs. Only the two decision guards and their regression coverage changed.
+
+| Check | Passed | Failed | Blocked | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| Offline suites | 7 | 0 | 0 | 0 |
+| Guarded live HTTP scenarios | 19 | 0 | 0 | 0 |
+
+- Live case 18 verified manual review for missing required routing and fraud rejection for a conflicting routing number, with the account and PO matched.
+- Live case 19 verified manual review for positive tax with zero subtotal, despite matching invoice arithmetic and PO eligibility.
+- The ordinary invoice still auto-approved. Existing offline coverage also verified approval for a valid account when the vendor master has no routing requirement.
+
+```powershell
+node run-all-tests.js --offline
+node tests/e2e/real-n8n-live.js --diagnostic-file "$env:TEMP/invoice-v2-corrections-new.json"
+```
+
+Sanitized diagnostics were written before isolated teardown. The evidence below and its screenshot record the earlier 17-scenario run.
+
+
 # Invoice V2 test evidence
 
 Run on 26 December 2026 against implementation commit `3be68ea38be829c5fcdb8bc6e2d7bf12f0d03a75`. The baseline was `7fb146ac456cd605c546b252ec7173f466384860`. The baseline accepted an invoice with non-finite normalized totals. The focused regression failed at baseline and passed with the V2 validator.

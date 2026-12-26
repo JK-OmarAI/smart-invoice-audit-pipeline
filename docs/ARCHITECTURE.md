@@ -10,6 +10,8 @@ The Mock ERP uses the existing validation, anomaly and PO modules. Direct ledger
 
 - Accept finite, non-negative JSON numbers. Monetary fields have at most two decimal places and a maximum of 10,000,000 in the invoice currency. Quantities are positive with up to three decimal places and a maximum of 1,000,000 units. An invoice contains 1–100 lines.
 - Multiply integer milli-units by integer unit-price cents using exact arithmetic. Round each line half-up to cents, sum rounded lines, and reconcile both subtotal and subtotal plus tax exactly. Malformed values return HTTP 400. A finite arithmetic mismatch is recorded for review or fraud rejection.
+- Positive tax on a zero subtotal goes to manual review with `TAX_WITHOUT_SUBTOTAL`, even when the amounts reconcile and the PO matches.
+- When the vendor master supplies a routing number, a missing invoice routing number is held with `UNVERIFIED_BANK_DETAILS`. A supplied routing number that differs from the master triggers fraud rejection. For masters without a routing number, account verification still applies.
 - Match the PO vendor, currency, status, amounts, SKU unit prices and remaining quantities. Existing auto-approved invoices consume both amount and quantity. Missing or unrecognized PO lines go to review. The amount tolerance is 1% capped at 25 currency units, and tolerance cases are held for review.
 
 ## Persistence and failure handling

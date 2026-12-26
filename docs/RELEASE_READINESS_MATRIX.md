@@ -1,6 +1,6 @@
 # Invoice V2 readiness
 
-**READY FOR INDEPENDENT REVIEW.** The implementation passed seven offline suites and all 17 live HTTP scenarios in a disposable, internal-only Docker lab. The baseline's 11 live scenarios were retained and extended. See [test evidence](TEST_EVIDENCE.md).
+**READY FOR INDEPENDENT RE-REVIEW.** The implementation passed seven offline suites and all 19 live HTTP scenarios in a disposable, internal-only Docker lab. The baseline's 11 live scenarios were retained and extended, including the two cases raised by Jay. See [test evidence](TEST_EVIDENCE.md).
 
 | Gate | Observed scope |
 | --- | --- |
@@ -13,4 +13,4 @@
 
 The lab uses synthetic fixtures, a single local SQLite volume and mock notifications. It does not initiate payments or provide external notification guarantees, multi-host recovery, or production access controls. If the ERP is unavailable before acceptance, delivery depends on the sender retrying the same invoice identity.
 
-Changes are prepared on `review/invoice-v2`. Publication requires JK's approval, Jay independently reviews the draft, and JK retains V2 approval and merge authority.
+Changes are prepared on `review/invoice-v2`. Draft PR #2 awaits Jay's re-review. JK retains V2 approval and merge authority.
