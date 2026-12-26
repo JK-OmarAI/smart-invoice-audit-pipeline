@@ -6,6 +6,7 @@
 const { spawnSync } = require('node:child_process');
 const path = require('path');
 
+const offlineOnly = process.argv.includes('--offline');
 const SUITES = [
   { name: '1. Workflow Graph & Schema Integrity', script: 'validate-workflow.js', tier: 'Schema / Static' },
   { name: '2. Unit: Invoice Schema & Line-Item Math Validation', script: 'tests/unit/validation.test.js', tier: 'Unit' },
@@ -15,7 +16,7 @@ const SUITES = [
   { name: '6. Security: Negative & Adversarial Attack Surface', script: 'tests/security/negative-security.test.js', tier: 'Adversarial Security' },
   { name: '7. Security: Zero-Secrets & Credentials Audit', script: 'tests/security/security-scan.test.js', tier: 'Static Security Audit' },
   { name: '8. Real Container E2E: Live Docker + n8n Webhook HTTP Suite', script: 'tests/e2e/real-n8n-live.js', tier: 'Real Container E2E' }
-];
+].filter(suite => !offlineOnly || suite.tier !== 'Real Container E2E');
 
 console.log('================================================================');
 console.log('  INTELLIGENT INVOICE AUDIT PIPELINE: AUTOMATED QA TEST RUNNER');
@@ -34,10 +35,13 @@ for (const suite of SUITES) {
   const run = spawnSync('node', [scriptPath], {
     cwd: __dirname,
     encoding: 'utf8',
-    timeout: 180000,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    timeout: suite.tier === 'Real Container E2E' ? 600000 : 30000,
+    windowsHide: true,
     env: {
       ...process.env,
       NODE_ENV: 'test',
+      ERP_DB_PATH: ':memory:',
       ERP_API_KEY: 'erp_secret_test_key_8899aabbcc'
     }
   });
@@ -83,6 +87,6 @@ if (failCount > 0) {
   console.log(`\nOverall Result: TEST SUITE FAILED (${failCount} failure(s))`);
   process.exit(1);
 } else {
-  console.log('\nOverall Result: ALL TEST SUITES PASSED (100% VERIFIED)');
+  console.log('\nOverall Result: ALL SELECTED TEST SUITES PASSED');
   process.exit(0);
 }

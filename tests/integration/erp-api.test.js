@@ -11,7 +11,7 @@ process.env.ERP_API_KEY = TEST_KEY;
 const { start } = require('../../mock-erp/server');
 const { db } = require('../../mock-erp/database');
 
-const TEST_PORT = 3088;
+let TEST_PORT;
 const TEST_HOST = '127.0.0.1';
 
 function request(method, path, headers = {}, body = null) {
@@ -51,7 +51,8 @@ function request(method, path, headers = {}, body = null) {
   let server;
 
   try {
-    server = await start(TEST_PORT, TEST_HOST);
+    server = await start(0, TEST_HOST);
+    TEST_PORT = server.address().port;
     db.reset();
 
     // Test 1: Healthcheck
@@ -67,7 +68,7 @@ function request(method, path, headers = {}, body = null) {
       const res = await request('GET', '/api/vendors/VEND-001');
       assert.strictEqual(res.status, 200);
       assert.strictEqual(res.data.vendor_id, 'VEND-001');
-      assert.strictEqual(res.data.bank_account_number, 'US-BANK-99887711');
+      assert(!('bank_account_number' in res.data) && !('routing_number' in res.data) && !('tax_id' in res.data));
       console.log('✓ Test 2 Passed: Known vendor master record retrieved');
     }
 
@@ -80,10 +81,10 @@ function request(method, path, headers = {}, body = null) {
 
     // Test 4: Ingest and Record New Invoice
     const testInvoiceRecord = {
+      ...require('../../sample-data/valid-clean-invoice.json'),
       fingerprint: 'test_hash_unique_112233',
       invoice_number: 'INV-TEST-999',
       vendor_id: 'VEND-001',
-      total_amount: 1500.00,
       decision: 'AUTO_APPROVED',
       risk_score: 0
     };
@@ -132,7 +133,7 @@ function request(method, path, headers = {}, body = null) {
       assert.strictEqual(conflictRes.data.status, 'CONFLICTING_IDENTITY_REJECTED');
       assert.strictEqual(conflictRes.data.decision, 'REJECTED_FRAUD_ALERT');
       // Verify original record was not corrupted
-      assert.strictEqual(conflictRes.data.record.total_amount, 1500.00);
+      assert.strictEqual(conflictRes.data.record.total_amount, 1850.00);
       console.log('✓ Test 7 Passed: Conflicting invoice submission safely detected and rejected (HTTP 409)');
     }
 
@@ -140,7 +141,7 @@ function request(method, path, headers = {}, body = null) {
     {
       const bankConflictInvoice = {
         ...testInvoiceRecord,
-        total_amount: 1500.00, // Same total!
+        total_amount: 1850.00, // Same total!
         bank_details: { account_number: 'ATTACKER-ACCOUNT-666' } // Material bank change!
       };
       const bankConflictRes = await request('POST', '/api/invoices', {}, bankConflictInvoice);

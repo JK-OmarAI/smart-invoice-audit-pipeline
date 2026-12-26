@@ -87,3 +87,23 @@ const baseValidInvoice = {
 }
 
 console.log('All Unit Tests (Invoice Validation) Passed Successfully.\n');
+
+for (const value of [Infinity, -Infinity, NaN, true, '100', 0.001, 1e20]) {
+  const malformed = { ...baseValidInvoice, subtotal: value };
+  assert.throws(() => validateInvoice(malformed), error =>
+    error instanceof ValidationError && error.field === 'subtotal' && error.code === 'INVALID_NUMBER');
+}
+assert.throws(() => validateInvoice({
+  ...baseValidInvoice,
+  line_items: [{ description: 'Synthetic', quantity: 1, unit_price: Infinity }],
+  subtotal: Infinity, total_amount: Infinity,
+}), ValidationError);
+console.log('PASS: non-finite, coerced, over-precise and overflowing amounts are rejected');
+
+const halfCentLines = [1, 2].map(i => ({ description: 'Synthetic line ' + i, quantity: 0.5, unit_price: 0.01 }));
+const rounded = validateInvoice({ ...baseValidInvoice, line_items: halfCentLines,
+  subtotal: 0.02, tax_amount: 0, total_amount: 0.02 });
+assert.deepEqual(rounded.normalized.line_items.map(line => line.amount), [0.01, 0.01]);
+assert.throws(() => validateInvoice({ ...baseValidInvoice, line_items: halfCentLines,
+  subtotal: 0.01, tax_amount: 0, total_amount: 0.01 }), ValidationError);
+console.log('PASS: half-cent lines round individually before exact reconciliation');

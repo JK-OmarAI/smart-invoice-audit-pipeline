@@ -1,3 +1,60 @@
+# Invoice V2 — approval and independent review
+
+JK approved V2 on 26 December 2026 after independent review. Tested runtime: `1f2961d651fef367b72de3e53d318b912be3ecc6`. Codex reported 7/7 offline suites and 19/19 guarded live HTTP scenarios, both exit 0. Jay independently reran 7/7 offline suites and 6/6 focused synthetic audit checks, exit 0, on the fetched review subset; the static scan covered that subset. Docker/n8n and the local diagnostic artifact were not independently rerun or rehashed by Jay. The screenshot records the earlier 17-case run. This is a synthetic local portfolio lab, not production financial software or client delivery.
+
+## Final corrections — verified evidence
+
+Tested runtime commit `1f2961d651fef367b72de3e53d318b912be3ecc6` on 2026-12-26. The prior commit reproduced both of Jay's unexpected auto-approvals with matched POs. Only the two decision guards and their regression coverage changed.
+
+| Check | Passed | Failed | Blocked | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| Offline suites | 7 | 0 | 0 | 0 |
+| Guarded live HTTP scenarios | 19 | 0 | 0 | 0 |
+
+- Live case 18 verified manual review for missing required routing and fraud rejection for a conflicting routing number, with the account and PO matched.
+- Live case 19 verified manual review for positive tax with zero subtotal, despite matching invoice arithmetic and PO eligibility.
+- The ordinary invoice still auto-approved. Existing offline coverage also verified approval for a valid account when the vendor master has no routing requirement.
+
+```powershell
+node run-all-tests.js --offline
+node tests/e2e/real-n8n-live.js --diagnostic-file "$env:TEMP/invoice-v2-corrections-new.json"
+```
+
+Sanitized diagnostics were written before isolated teardown. The evidence below and its screenshot record the earlier 17-scenario run.
+
+
+# Invoice V2 test evidence
+
+Run on 26 December 2026 against implementation commit `3be68ea38be829c5fcdb8bc6e2d7bf12f0d03a75`. The baseline was `7fb146ac456cd605c546b252ec7173f466384860`. The baseline accepted an invoice with non-finite normalized totals. The focused regression failed at baseline and passed with the V2 validator.
+
+| Verification | Passed | Failed | Blocked | Exit |
+| --- | ---: | ---: | ---: | ---: |
+| Offline suites | 7 | 0 | 0 | 0 |
+| Live suite | 1 | 0 | 0 | 0 |
+| Live HTTP scenarios | 17 | 0 | 0 | 0 |
+
+```powershell
+node run-all-tests.js --offline
+node tests/e2e/real-n8n-live.js --diagnostic-file "$env:TEMP/invoice-v2-live-new.json"
+```
+
+The live harness verified the active published graph, used a dedicated Docker-internal network with no host ports, and wrote a sanitized diagnostic record before cleanup. Its run identifier was `invoice-v2-d1e8284dd8ff75f4`.
+
+| Live cases | Observed result |
+| --- | --- |
+| 1–4 | Missing and invalid auth returned 401. Normal delivery used one invoice. Identical replay returned the original record. Changed content returned 409. |
+| 5–8 | Arithmetic issues and missing bank values were held for manual review. A bank mismatch was rejected as fraud. PO overrun went to review. |
+| 9–11 | Both mock queues had recorded deliveries. SQLite was the active storage engine. Audit data survived ERP restart. |
+| 12–14 | Concurrent identical submissions used one row and concurrent changed content produced one acceptance and one conflict. Public response fields excluded banking and tax details. Invalid monetary inputs and media type were rejected. Cumulative PO overbilling went to review. |
+| 15–17 | ERP unavailability returned 503 and a safe retry created one record. An alert stayed pending across an injected failure and delivered once after recovery. PO line quantity was enforced inside amount tolerance. |
+
+[Buyer-facing evidence image](invoice-v2-evidence.png)
+
+## Historical V1 record
+
+The following output belongs to the baseline period. It documents the earlier in-memory ERP behavior and its 11 live cases.
+
+
 # Automated Test Evidence & Verification Ledger
 
 **Execution Timestamp:** 2026-11-22T15:05:11+02:00  

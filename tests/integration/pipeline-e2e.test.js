@@ -13,7 +13,7 @@ const { InvoiceAuditPipeline } = require('../../lib/invoice-pipeline');
 const TEST_KEY = 'erp_test_secure_key_1122334455';
 process.env.ERP_API_KEY = TEST_KEY;
 
-const TEST_PORT = 3089;
+let TEST_PORT;
 const TEST_HOST = '127.0.0.1';
 
 (async () => {
@@ -21,7 +21,8 @@ const TEST_HOST = '127.0.0.1';
   let server;
 
   try {
-    server = await start(TEST_PORT, TEST_HOST);
+    server = await start(0, TEST_HOST);
+    TEST_PORT = server.address().port;
     db.reset();
 
     const pipeline = new InvoiceAuditPipeline({
@@ -68,12 +69,13 @@ const TEST_HOST = '127.0.0.1';
       console.log('✓ Scenario 3 Passed: PO budget overrun routed to MANUAL_AUDIT_REQUIRED');
     }
 
-    // Scenario 4: Re-submitting Clean Invoice triggers Duplicate Fraud Alert
+    // Scenario 4: Identical clean invoice returns its original decision
     {
       const res = await pipeline.processInvoice(cleanInvoice);
-      assert.strictEqual(res.decision, 'REJECTED_FRAUD_ALERT');
-      assert(res.anomalies.some(a => a.code === 'DUPLICATE_INVOICE_SUBMISSION'));
-      console.log('✓ Scenario 4 Passed: Duplicate invoice submission blocked with fraud rejection');
+      assert.strictEqual(res.decision, 'AUTO_APPROVED');
+      assert.strictEqual(res.is_duplicate, true);
+      assert.strictEqual(db.getInvoices().length, 3);
+      console.log('✓ Scenario 4 Passed: Identical replay returned the original decision');
     }
 
     // Scenario 5: Audit Log Integrity Verification

@@ -27,6 +27,30 @@ const mockInvoice = {
   }
 };
 
+// The vendor master determines whether routing is required.
+{
+  const master = { ...mockVendor, routing_number: '021000021' };
+  const missing = AnomalyDetector.evaluate(mockInvoice, master);
+  assert.strictEqual(missing.decision, 'MANUAL_AUDIT_REQUIRED');
+  assert(missing.anomalies.some(({ code }) => code === 'UNVERIFIED_BANK_DETAILS'));
+  const mismatched = AnomalyDetector.evaluate({
+    ...mockInvoice, bank_details: { ...mockInvoice.bank_details, routing_number: '099999999' }
+  }, master);
+  assert.strictEqual(mismatched.decision, 'REJECTED_FRAUD_ALERT');
+  assert(mismatched.anomalies.some(({ code }) => code === 'VENDOR_BANK_ACCOUNT_MISMATCH'));
+  const matching = { ...mockInvoice, bank_details: { ...mockInvoice.bank_details, routing_number: master.routing_number } };
+  assert.strictEqual(AnomalyDetector.evaluate(matching, master).decision, 'AUTO_APPROVED');
+  console.log('PASS: required routing omission and mismatch cannot auto-approve');
+}
+
+{
+  const taxOnly = { ...mockInvoice, subtotal: 0, tax_amount: 120, total_amount: 120, math_valid: true };
+  const result = AnomalyDetector.evaluate(taxOnly, mockVendor);
+  assert.strictEqual(result.decision, 'MANUAL_AUDIT_REQUIRED');
+  assert(result.anomalies.some(({ code }) => code === 'TAX_WITHOUT_SUBTOTAL'));
+  console.log('PASS: positive tax with zero subtotal goes to manual review');
+}
+
 // Test 1: Clean invoice scores low risk and auto-approves
 {
   const result = AnomalyDetector.evaluate(mockInvoice, mockVendor, new Set());
