@@ -1,6 +1,14 @@
 # Smart Invoice Audit Pipeline
 
+![An identical retry returns the original record. Changed content under the same key gives HTTP 409. ERP outage before acceptance gives HTTP 503.](docs/overview.png)
+
 A portfolio lab for accounts-payable screening with synthetic invoices. n8n authenticates webhook requests and calls a local Mock ERP. The ERP checks invoice arithmetic, vendor payment details and purchase-order limits, then records the decision and any mock notification. Use the lab to review decision evidence and retry behavior. It is a reference demonstration with no payment processing or previous client delivery.
+
+## Follow the sample invoice
+
+![Ten units at $120 and five at $100 add to $1,700. Adding $150 tax gives $1,850.](docs/amount-check.png)
+
+The [example invoice](sample-data/valid-clean-invoice.json) has two line items. The arithmetic check adds their extensions and tax. Vendor and purchase-order checks still apply. Compare the [bank mismatch](sample-data/bank-mismatch-fraud-invoice.json) and [budget overrun](sample-data/budget-overrun-invoice.json) fixtures.
 
 ## V2 — approved portfolio lab
 
