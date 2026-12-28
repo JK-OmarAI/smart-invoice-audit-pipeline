@@ -4,6 +4,29 @@
 
 A portfolio lab for accounts-payable screening with synthetic invoices. n8n authenticates webhook requests and calls a local Mock ERP. The ERP checks invoice arithmetic, vendor payment details and purchase-order limits, then records the decision and any mock notification. Use the lab to review decision evidence and retry behavior. It is a reference demonstration with no payment processing or previous client delivery.
 
+<!-- BW-VA1 -->
+## Workflow map
+
+The mock ERP records its decision before dispatching local notifications. No funds move.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/visual-architecture/workflow-dark.png">
+  <img src="docs/visual-architecture/workflow-light.png" alt="Smart Invoice Audit · Invoice → JSON request → Mock ERP → Ledger result" width="100%">
+</picture>
+
+[Light SVG](docs/visual-architecture/workflow-light.svg) · [Dark SVG](docs/visual-architecture/workflow-dark.svg) · [Source references](docs/visual-architecture/SOURCES.md) · [Editable data](docs/visual-architecture/diagram.json)
+
+<details>
+<summary>System architecture</summary>
+
+![Smart Invoice Audit components and boundaries](docs/visual-architecture/architecture.png)
+
+[Open architecture SVG](docs/visual-architecture/architecture.svg)
+
+</details>
+
+<!-- /BW-VA1 -->
+
 ## Follow the sample invoice
 
 ![Ten units at $120 and five at $100 add to $1,700. Adding $150 tax gives $1,850.](docs/amount-check.png)

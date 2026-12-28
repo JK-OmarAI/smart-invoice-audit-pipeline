@@ -1,0 +1,286 @@
+{
+  "title": "Smart Invoice Audit",
+  "context": "n8n  /  MOCK ERP",
+  "summary": "The mock ERP records its decision before dispatching local notifications. No funds move.",
+  "references": {
+    "1": {
+      "title": "Ingress",
+      "spans": [
+        {
+          "file": "workflow/invoice-audit-workflow.json",
+          "start": 1,
+          "end": 248
+        }
+      ]
+    },
+    "2": {
+      "title": "ERP API",
+      "spans": [
+        {
+          "file": "mock-erp/server.js",
+          "start": 98,
+          "end": 134
+        }
+      ]
+    },
+    "3": {
+      "title": "Ledger",
+      "spans": [
+        {
+          "file": "mock-erp/database.js",
+          "start": 133,
+          "end": 238
+        }
+      ]
+    },
+    "4": {
+      "title": "Rules",
+      "spans": [
+        {
+          "file": "lib/invoice-validator.js",
+          "start": 1,
+          "end": 108
+        },
+        {
+          "file": "lib/anomaly-detector.js",
+          "start": 160,
+          "end": 193
+        },
+        {
+          "file": "lib/po-matcher.js",
+          "start": 1,
+          "end": 153
+        }
+      ]
+    }
+  },
+  "flow": [
+    {
+      "icon": "text",
+      "label": "Invoice",
+      "detail": "Check token",
+      "sources": [
+        "1"
+      ]
+    },
+    {
+      "icon": "code",
+      "label": "JSON request",
+      "detail": "Check type",
+      "sources": [
+        "1",
+        "2"
+      ]
+    },
+    {
+      "icon": "search",
+      "label": "Mock ERP",
+      "detail": "Validate and audit",
+      "sources": [
+        "2",
+        "3",
+        "4"
+      ]
+    },
+    {
+      "icon": "db",
+      "label": "Ledger result",
+      "detail": "Return decision",
+      "sources": [
+        "1",
+        "2",
+        "3"
+      ]
+    }
+  ],
+  "branches": [
+    {
+      "parent": 0,
+      "condition": "Bad token",
+      "icon": "lock",
+      "label": "Reject request",
+      "detail": "HTTP 401",
+      "sources": [
+        "1"
+      ]
+    },
+    {
+      "parent": 1,
+      "condition": "Wrong type",
+      "icon": "stop",
+      "label": "Reject body",
+      "detail": "HTTP 415",
+      "sources": [
+        "1"
+      ]
+    },
+    {
+      "parent": 2,
+      "condition": "Audit failure",
+      "icon": "alert",
+      "label": "Bad invoice 400",
+      "detail": "Unavailable 503",
+      "sources": [
+        "1",
+        "2"
+      ]
+    },
+    {
+      "parent": 3,
+      "condition": "Replay",
+      "icon": "shield",
+      "label": "Compare input",
+      "detail": "Same 200, edit 409",
+      "sources": [
+        "2",
+        "3"
+      ]
+    }
+  ],
+  "routes": [],
+  "architecture": [
+    {
+      "name": "Request boundary",
+      "nodes": [
+        {
+          "icon": "flow",
+          "label": "n8n webhook",
+          "detail": "Token and media type",
+          "sources": [
+            "1",
+            "2"
+          ]
+        },
+        {
+          "icon": "code",
+          "label": "Mock ERP API",
+          "detail": "Parse invoice",
+          "sources": [
+            "1",
+            "2"
+          ]
+        },
+        {
+          "icon": "shield",
+          "label": "Field checks",
+          "detail": "Normalize amounts",
+          "sources": [
+            "1",
+            "2"
+          ]
+        }
+      ],
+      "note": "The webhook maps a new ERP record from 201 to 200. Transport errors use the 503 branch."
+    },
+    {
+      "name": "New identity",
+      "nodes": [
+        {
+          "icon": "search",
+          "label": "Identity check",
+          "detail": "Vendor and invoice",
+          "sources": [
+            "3",
+            "4"
+          ]
+        },
+        {
+          "icon": "sliders",
+          "label": "PO + risk rules",
+          "detail": "Flag discrepancies",
+          "sources": [
+            "3",
+            "4"
+          ]
+        },
+        {
+          "icon": "db",
+          "label": "SQLite transaction",
+          "detail": "Decision and audit log",
+          "sources": [
+            "3",
+            "4"
+          ]
+        }
+      ],
+      "note": "Approve, request manual audit or raise a fraud alert. Only auto approval reserves the amount."
+    },
+    {
+      "name": "Review notifications",
+      "nodes": [
+        {
+          "icon": "alert",
+          "label": "Non-approval",
+          "detail": "Queue local work",
+          "sources": [
+            "2",
+            "3"
+          ]
+        },
+        {
+          "icon": "db",
+          "label": "Notification table",
+          "detail": "Track delivery",
+          "sources": [
+            "2",
+            "3"
+          ]
+        },
+        {
+          "icon": "clock",
+          "label": "Local dispatch",
+          "detail": "Mark delivered",
+          "sources": [
+            "2",
+            "3"
+          ]
+        }
+      ],
+      "note": "A dispatch failure leaves work pending. A replay can dispatch again without a new invoice."
+    }
+  ],
+  "social": {
+    "icon": "text",
+    "title": [
+      "Should this invoice",
+      "get a second look?"
+    ],
+    "items": [
+      {
+        "icon": "text",
+        "label": "Check the request",
+        "detail": "The workflow checks access and file type.",
+        "sources": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ]
+      },
+      {
+        "icon": "search",
+        "label": "Compare the order",
+        "detail": "Rules flag mismatches and risk signals.",
+        "sources": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ]
+      },
+      {
+        "icon": "db",
+        "label": "Keep the decision",
+        "detail": "The mock ledger recognizes repeat invoices.",
+        "sources": [
+          "1",
+          "2",
+          "3",
+          "4"
+        ]
+      }
+    ]
+  },
+  "revision": "085e417c1c8f957e682c53e92d8e72da9a7440c2",
+  "visibility": "Public"
+}
