@@ -9,12 +9,9 @@ A portfolio lab for accounts-payable screening with synthetic invoices. n8n auth
 
 The mock ERP records its decision before dispatching local notifications. No funds move.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/visual-architecture/workflow-dark.png">
-  <img src="docs/visual-architecture/workflow-light.png" alt="Smart Invoice Audit · Invoice → JSON request → Mock ERP → Ledger result" width="100%">
-</picture>
+<img src="docs/visual-architecture/workflow-dark.png" alt="Smart Invoice Audit · Invoice → JSON request → Mock ERP → Ledger result" width="100%">
 
-[Light SVG](docs/visual-architecture/workflow-light.svg) · [Dark SVG](docs/visual-architecture/workflow-dark.svg) · [Source references](docs/visual-architecture/SOURCES.md) · [Editable data](docs/visual-architecture/diagram.json)
+[BLACKWALL SVG](docs/visual-architecture/workflow-dark.svg) · [Source references](docs/visual-architecture/SOURCES.md) · [Editable data](docs/visual-architecture/diagram.json)
 
 <details>
 <summary>System architecture</summary>
