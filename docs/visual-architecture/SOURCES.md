@@ -52,3 +52,9 @@ The rows below pair each transition with its implementation references. Numbers 
 ## DocumentOps paired flow
 
 [Editable source](handoff.svg) · [High-resolution render](handoff.png). DocumentOps main.py events and decision routes use store.py for replay and approval. output.py exports approved rows or builds a checked invoice. scripts/send_audit.py calls Smart Invoice Audit mock-erp/server.js, which checks vendor identity before mock-erp/database.js commits an audit decision. scripts/audit_demo.py in DocumentOps verifies both sides without a live ERP.
+
+## Narrow screens
+
+The README selects a vertical diagram up to 950 CSS pixels. The editable SVGs below follow the same service boundaries. Render each at 3× with a browser using the SVG viewBox. Keep the desktop version above that breakpoint.
+
+[overview](overview-mobile.svg) · [workflow](workflow-mobile.svg) · [architecture](architecture-mobile.svg) · [amount-check](amount-check-mobile.svg) · [handoff](handoff-mobile.svg)
