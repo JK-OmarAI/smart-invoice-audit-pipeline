@@ -61,3 +61,17 @@ For an interactive local demo, use the [setup guide](docs/DEMO-GUIDE.md). See [t
 | Mock alert unavailable after commit | Invoice and pending notification stay stored. Replay or ERP startup resumes delivery |
 
 Amounts are reconciled in integer cents, with each extension rounded half-up to cents before summation. Only auto-approved invoices consume the remaining PO amount and SKU quantities. The matching tolerance can send a variance to review. It cannot auto-approve an overrun. See [validation and storage details](docs/ARCHITECTURE.md).
+
+## DocumentOps handoff
+
+[العربية](README.ar.md) · [Existing DocumentOps repository](https://github.com/JK-OmarAI/blackwall-documentops)
+
+An optional authenticated POST `/api/audit/documentops` adds the approved issuer to the standard invoice input. Vendor lookup and normalized name matching must succeed before writing. A mismatch returns 422. Existing routes remain compatible and do not enforce the DocumentOps-specific check. Restrict access to trusted local clients. The mock does not attest to the reviewer's identity.
+
+Run `node run-all-tests.js --offline`. Seven suites passed on Node 24, including cross-route replay, rejection without insertion, conflict and receipt minimization. To exercise both services, install the paired DocumentOps test requirements and run `python scripts/audit_demo.py --audit-root ../smart-invoice-audit-pipeline` from that checkout. Its `docs/audit-demo.mp4` shows real local receipts and a scripted approval. This test bypasses n8n and uses only synthetic records.
+
+The USD 1,850 fixture matched its purchase order. First submission returned 201. Replay returned 200 with one ledger record. Changing the due date returned 409. The receipt exposes decision, invoice number, currency, amount, math, PO match and duplicate status only. Reconcile any ambiguous outcome before retrying. To roll back, pause the paired adapter before reverting the mock. No schema changes.
+
+![Two independent outcomes after reviewer approval](docs/visual-architecture/handoff.png)
+
+[Editable workflow](docs/visual-architecture/handoff.svg) · [Code references](docs/visual-architecture/SOURCES.md)

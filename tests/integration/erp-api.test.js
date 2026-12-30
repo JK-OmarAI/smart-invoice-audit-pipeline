@@ -89,11 +89,39 @@ function request(method, path, headers = {}, body = null) {
       risk_score: 0
     };
 
+    // DocumentOps must reject a substituted vendor before any ledger write.
+    {
+      const route = '/api/audit/documentops';
+      for (const issuer of [null, '', 'Orbit Systems']) {
+        const result = await request('POST', route, {}, { ...testInvoiceRecord, issuer });
+        assert.strictEqual(result.status, 422);
+        assert.deepStrictEqual(result.data, { error: 'ISSUER_NOT_VERIFIED' });
+      }
+      assert.strictEqual((await request('GET', '/api/invoices')).data.count, 0);
+    }
+
     {
       const res = await request('POST', '/api/invoices', {}, testInvoiceRecord);
       assert.strictEqual(res.status, 201);
       assert.strictEqual(res.data.status, 'INVOICE_RECORDED');
       console.log('✓ Test 4 Passed: Valid invoice successfully recorded in ERP ledger (HTTP 201)');
+    }
+
+    // Replays across API versions share one accounting identity.
+    {
+      const route = '/api/audit/documentops';
+      const input = { ...testInvoiceRecord, issuer: 'Acme Cloud Infrastructure Inc' };
+      const replay = await request('POST', route, {}, input);
+      assert.strictEqual(replay.status, 200);
+      assert.strictEqual(replay.data.is_duplicate, true);
+      assert.strictEqual(replay.data.math_valid, true);
+      assert.deepStrictEqual(Object.keys(replay.data).sort(), [
+        'currency', 'decision', 'invoice_number', 'is_duplicate', 'math_valid', 'po_matched', 'total_amount'
+      ]);
+      const conflict = await request('POST', route, {}, { ...input, due_date: '2027-01-01' });
+      assert.strictEqual(conflict.status, 409);
+      assert.deepStrictEqual(Object.keys(conflict.data), ['error']);
+      assert.strictEqual((await request('GET', '/api/invoices')).data.count, 1);
     }
 
     // Test 5: Idempotency - Re-submitting same invoice returns cached 200 OK

@@ -2,7 +2,7 @@
 const http = require('node:http');
 const { timingSafeEqual, createHash } = require('node:crypto');
 const { db } = require('./database');
-const { ValidationError } = require('../lib/invoice-validator');
+const { ValidationError, validateInvoice } = require('../lib/invoice-validator');
 
 const MAX_PAYLOAD_BYTES = 256 * 1024;
 const DEFAULT_PORT = 3002;
@@ -95,16 +95,33 @@ function createServer(store = db) {
         }
       }
 
-      if (req.method === 'POST' && ['/api/audit', '/api/invoices'].includes(route)) {
+      if (req.method === 'POST' && ['/api/audit', '/api/invoices', '/api/audit/documentops'].includes(route)) {
         const input = await readJson(req);
         if (route === '/api/invoices' && (typeof input.fingerprint !== 'string' || !input.fingerprint)) {
           return send(400, { error: 'BadRequest', message: 'fingerprint is required on the legacy invoice route.' });
         }
+        const documentOps = route === '/api/audit/documentops';
+        if (documentOps) {
+          const { normalized } = validateInvoice(input);
+          const vendor = store.getVendor(normalized.vendor_id);
+          const name = value => value.trim().replace(/ +/g, ' ').toUpperCase();
+          if (typeof input.issuer !== 'string' || !vendor || name(input.issuer) !== name(vendor.name)) {
+            return send(422, { error: 'ISSUER_NOT_VERIFIED' });
+          }
+        }
         const result = store.auditInvoice(input);
+        if (documentOps && result.is_conflict) return send(409, { error: result.status });
         if (result.is_conflict) return send(409, { ...result, decision: 'REJECTED_FRAUD_ALERT' });
         // Accounting acceptance is already committed. A delivery failure leaves retryable work.
         try { store.dispatchNotifications(); } catch { /* Keep pending notifications for replay or restart. */ }
         const { record } = result;
+        if (documentOps) {
+          return send(result.is_duplicate ? 200 : 201, {
+            decision: record.decision, is_duplicate: result.is_duplicate,
+            invoice_number: record.invoice_number, po_matched: record.po_match.matched,
+            math_valid: record.math_valid, currency: record.currency, total_amount: record.total_amount,
+          });
+        }
         return send(result.is_duplicate ? 200 : 201, { ...result, decision: record.decision,
           flags: record.flags, po_matching: record.po_match, invoice_number: record.invoice_number,
           notification_status: store.notificationStatus(record.fingerprint) });

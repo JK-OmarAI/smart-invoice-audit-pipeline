@@ -48,3 +48,7 @@ The rows below pair each transition with its implementation references. Numbers 
 - **Request boundary** — The webhook maps a new ERP record from 201 to 200. Transport errors use the 503 branch.
 - **New identity** — Approve, request manual audit or raise a fraud alert. Only auto approval reserves the amount.
 - **Review notifications** — A dispatch failure leaves work pending. A replay can dispatch again without a new invoice.
+
+## DocumentOps paired flow
+
+[Editable source](handoff.svg) · [High-resolution render](handoff.png). DocumentOps main.py events and decision routes use store.py for replay and approval. output.py exports approved rows or builds a checked invoice. scripts/send_audit.py calls Smart Invoice Audit mock-erp/server.js, which checks vendor identity before mock-erp/database.js commits an audit decision. scripts/audit_demo.py in DocumentOps verifies both sides without a live ERP.
