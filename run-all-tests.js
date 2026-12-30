@@ -3,6 +3,7 @@
  * Executes all 8 verification suites and outputs execution evidence.
  */
 
+const { randomBytes } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const path = require('path');
 
@@ -42,7 +43,7 @@ for (const suite of SUITES) {
       ...process.env,
       NODE_ENV: 'test',
       ERP_DB_PATH: ':memory:',
-      ERP_API_KEY: 'erp_secret_test_key_8899aabbcc'
+      ERP_API_KEY: randomBytes(32).toString('hex')
     }
   });
 

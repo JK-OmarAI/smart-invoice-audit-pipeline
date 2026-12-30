@@ -1,0 +1,31 @@
+name: Synthetic invoice verification
+on:
+  push:
+    branches: [main, 'review/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Prepare the two reviewed sandbox images
+        run: |
+          set -euo pipefail
+          node_image=node@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+          n8n_image=n8nio/n8n@sha256:8602f5dfacbe2c931eeafd010de0e68182310e9f309921e780ab69182e92b3ae
+          docker pull "$node_image"
+          docker pull "$n8n_image"
+          docker tag "$node_image" node:22-alpine
+          docker tag "$n8n_image" n8nio/n8n:2.46.6
+      - name: Verify the offline suites and isolated n8n replay matrix
+        run: node run-all-tests.js
