@@ -75,3 +75,7 @@ The USD 1,850 fixture matched its purchase order. First submission returned 201.
 ![Two independent outcomes after reviewer approval](docs/visual-architecture/handoff.png)
 
 [Editable workflow](docs/visual-architecture/handoff.svg) · [Code references](docs/visual-architecture/SOURCES.md)
+
+## Review checks
+
+[Read-only CI](.github/workflows/ci.yml) uses Node 24 and the two pinned mock images. Run **node run-all-tests.js** with Docker and the tags used by docker-compose.yml available locally. The temporary in-memory ledger receives a fresh test key per suite. On Windows, eight suites passed including 19 synthetic HTTP scenarios against isolated n8n. This local result does not establish a GitHub Actions run. An earlier static test value remains in Git history. No production credentials are required.

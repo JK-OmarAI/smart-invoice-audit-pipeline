@@ -15,3 +15,5 @@
 ![مسار المراجعة والتصدير والتدقيق](docs/visual-architecture/handoff.png)
 
 [الرسم القابل للتحرير](docs/visual-architecture/handoff.svg)
+
+تستخدم [خطة التحقق](.github/workflows/ci.yml) صلاحية قراءة فقط. بعد تجهيز صور Docker محليًا يشغّل أمر **node run-all-tests.js** المجموعات الثماني بمفاتيح اختبار مؤقتة. اجتاز الاختبار المحلي 19 سيناريو HTTP اصطناعيًا مع n8n معزول. لا تشمل هذه النتيجة تشغيل GitHub Actions.
