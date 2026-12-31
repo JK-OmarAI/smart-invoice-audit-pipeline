@@ -204,6 +204,41 @@ function request(method, path, headers = {}, body = null) {
       console.log('✓ Test 10 Passed: Storage classified accurately as IN_MEMORY_TRANSIENT (non-persistent)');
     }
 
+    // Test 11: Missing vendor_tax_id (undefined, '', null) held across all 3 routes; whitespace rejected (400)
+    {
+      db.reset();
+      const routes = ['/api/audit', '/api/invoices', '/api/audit/documentops'];
+      let seq = 0;
+      for (const route of routes) {
+        const extra = route === '/api/audit/documentops' ? { issuer: 'Acme Cloud Infrastructure Inc' } : {};
+        for (const [label, taxVal] of [['undef', undefined], ['empty', ''], ['null', null]]) {
+          seq++;
+          const payload = { ...testInvoiceRecord, ...extra, invoice_number: `INV-TAX-${label.toUpperCase()}-${seq}` };
+          if (taxVal === undefined) delete payload.vendor_tax_id;
+          else payload.vendor_tax_id = taxVal;
+          const held = await request('POST', route, {}, payload);
+          assert.strictEqual(held.status, 201, `${route} ${label} expected 201`);
+          assert.strictEqual(held.data.decision, 'MANUAL_AUDIT_REQUIRED', `${route} ${label} must hold`);
+          if (route !== '/api/audit/documentops') {
+            assert(held.data.flags.includes('MISSING_VENDOR_TAX_ID'), `${route} ${label} missing flag`);
+          }
+        }
+        // Whitespace-only vendor_tax_id must fail validation with HTTP 400 and 0 ledger writes.
+        const beforeCount = (await request('GET', '/api/invoices')).data.count;
+        const wsRes = await request('POST', route, {}, {
+          ...testInvoiceRecord, ...extra, invoice_number: `INV-TAX-WS-${seq}`, vendor_tax_id: '   '
+        });
+        assert.strictEqual(wsRes.status, 400, `${route} whitespace expected 400`);
+        assert.strictEqual(wsRes.data.field, 'vendor_tax_id');
+        assert.strictEqual((await request('GET', '/api/invoices')).data.count, beforeCount);
+      }
+      // Verify none of the 9 held invoices reserved any PO-2026-101 budget; legitimate tax-verified invoice still AUTO_APPROVED.
+      const clean = await request('POST', '/api/audit', {}, { ...testInvoiceRecord, invoice_number: 'INV-VERIFIED-TAX-01' });
+      assert.strictEqual(clean.status, 201);
+      assert.strictEqual(clean.data.decision, 'AUTO_APPROVED');
+      console.log('✓ Test 11 Passed: Omitted/null/whitespace vendor_tax_id enforced across all 3 routes without consuming PO budget');
+    }
+
     console.log('All Integration Tests (Mock ERP API) Passed Successfully.\n');
   } catch (err) {
     console.error('Integration Test Failure:', err);
