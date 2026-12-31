@@ -152,4 +152,21 @@ const mockInvoice = {
   console.log('✓ Test 7 Passed: Invariant verified - Missing bank details cannot qualify for AUTO_APPROVED');
 }
 
+// Test 8: Invariant - Missing vendor tax ID for a tax-registered vendor CANNOT qualify for AUTO_APPROVED
+{
+  const omittedTax = { ...mockInvoice };
+  delete omittedTax.vendor_tax_id;
+  for (const candidate of [omittedTax, { ...mockInvoice, vendor_tax_id: '' }]) {
+    const res = AnomalyDetector.evaluate(candidate, mockVendor, new Set());
+    assert.strictEqual(res.decision, 'MANUAL_AUDIT_REQUIRED');
+    assert(res.anomalies.some(a => a.code === 'MISSING_VENDOR_TAX_ID'));
+  }
+  const mismatchedTax = AnomalyDetector.evaluate({ ...mockInvoice, vendor_tax_id: 'US-EIN-999999999' }, mockVendor, new Set());
+  assert.strictEqual(mismatchedTax.decision, 'MANUAL_AUDIT_REQUIRED');
+  assert(mismatchedTax.anomalies.some(a => a.code === 'TAX_ID_MISMATCH'));
+  const nonTaxVendor = { ...mockVendor, tax_id: '' };
+  assert.strictEqual(AnomalyDetector.evaluate(omittedTax, nonTaxVendor, new Set()).decision, 'AUTO_APPROVED');
+  console.log('✓ Test 8 Passed: Required vendor tax ID omission held for review; tax-exempt vendor unaffected');
+}
+
 console.log('All Unit Tests (Anomaly & PO Matching) Passed Successfully.\n');
